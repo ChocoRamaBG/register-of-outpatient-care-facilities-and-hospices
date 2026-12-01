@@ -6,6 +6,8 @@ import sys
 import csv
 import json
 import random
+import shutil
+import tempfile
 from datetime import datetime
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -51,6 +53,185 @@ extra_cols = [
     "Биография", "Чужди езици", "Специалности", "Допълнителна информация"
 ]
 fieldnames = main_cols + hospital_cols + extra_cols
+
+# --- BLS OUTPUT FILTER (category-based; not a BLS registry lookup) ---
+# Only recognized medical profile categories are exported.
+# The scraped profile itself and pagination remain unchanged.
+
+def normalize_specialty(value):
+    return " ".join(str(value or "").split()).casefold()
+
+BLS_MEDICAL_SPECIALTIES = {
+    "Акушер-гинеколог",
+    "Алерголог",
+    "Ангиолог",
+    "Анестезиолог",
+    "Вътрешни болести",
+    "Гастроентеролог",
+    "Гръден хирург",
+    "Дерматолог",
+    "Детски гастроентеролог",
+    "Детски ендокринолог",
+    "Детски кардиолог",
+    "Детски невролог",
+    "Детски нефролог",
+    "Детски онкохематолог",
+    "Детски психиатър",
+    "Детски пулмолог",
+    "Детски ревматолог",
+    "Детски хирург",
+    "Ендокринолог",
+    "Инфекциозни болести",
+    "Кардиолог",
+    "Кардиохирург",
+    "Лицево-челюстен хирург",
+    "Лъчетерапевт",
+    "Мамолог",
+    "Невролог",
+    "Неврохирург",
+    "Неонатолог",
+    "Нефролог (Бъбречни болести)",
+    "Нуклеарна медицина",
+    "Образна диагностика",
+    "Общопрактикуващ лекар",
+    "Онколог",
+    "Ортопед",
+    "Отоневролог",
+    "Офталмолог (Очен лекар)",
+    "Педиатър",
+    "Пластичен хирург",
+    "Психиатър",
+    "Пулмолог (Белодробни болести)",
+    "Ревматолог",
+    "Спортна медицина",
+    "Съдебна медицина",
+    "Съдов хирург",
+    "УНГ",
+    "Уролог",
+    "Хематолог (Клинична хематология)",
+    "Хематолог (Трансфузионна хематология)",
+    "Хирург",
+}
+
+# These categories can also be used by non-physicians.
+# Keep them only with another medical category or a doctor's title
+# (the title is a heuristic, not evidence of BLS membership).
+BLS_CONDITIONAL_SPECIALTIES = {
+    "Вирусолог",
+    "Диетолог",
+    "Имунолог",
+    "Клинична лаборатория",
+    "Медицинска генетика",
+    "Микробиолог",
+    "Паразитолог",
+    "Репродуктивна медицина",
+    "Сомнолог (Медицина на съня)",
+    "Токсиколог",
+    "Физиотерапевт",
+}
+
+DENTAL_SPECIALTIES = {
+    "Детски стоматолог",
+    "Ендодонт",
+    "Зъболекар (Стоматолог)",
+    "Имплантолог",
+    "Орален хирург",
+    "Ортодонт",
+    "Пародонтолог",
+    "Протетик",
+}
+
+# All other categories (including unknown/new categories) are excluded.
+# Examples: speech therapists, psychologists, coaches, nurses,
+# dental specialists, alternative practices, generic services.
+_BLS_MEDICAL = {normalize_specialty(x): x for x in BLS_MEDICAL_SPECIALTIES}
+_BLS_CONDITIONAL = {normalize_specialty(x): x for x in BLS_CONDITIONAL_SPECIALTIES}
+_DENTAL = {normalize_specialty(x) for x in DENTAL_SPECIALTIES}
+_DOCTOR_TITLE = re.compile(r"(?<!\w)(?:д\s*[-–—]\s*р|доктор|dr\.?)(?!\w)", re.IGNORECASE)
+
+
+def filter_bls_specialties(record):
+    """Return a copy for export, or None when no medical category remains."""
+    parts = [
+        normalize_specialty(x)
+        for x in re.split(r"[,;\n]+", str(record.get("Специалност") or ""))
+        if x.strip()
+    ]
+    has_medical = any(x in _BLS_MEDICAL for x in parts)
+    has_dental = any(x in _DENTAL for x in parts)
+    has_doctor_title = bool(_DOCTOR_TITLE.search(str(record.get("Име") or "")))
+    allow_conditional = has_medical or (has_doctor_title and not has_dental)
+
+    kept = []
+    for part in parts:
+        label = _BLS_MEDICAL.get(part)
+        if label is None and allow_conditional:
+            label = _BLS_CONDITIONAL.get(part)
+        if label is not None and label not in kept:
+            kept.append(label)
+
+    if not kept:
+        return None
+
+    filtered = dict(record)
+    filtered["Специалност"] = ", ".join(kept)
+    return filtered
+
+
+def clean_existing_output():
+    """Filter the accumulated CSV on resume, without losing the original."""
+    if not os.path.exists(current_batch_filename):
+        return
+
+    fd, temp_path = tempfile.mkstemp(
+        prefix=".bls_filtered_", suffix=".tmp", dir=output_dir
+    )
+    removed = updated = 0
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8-sig") as dst:
+            with open(current_batch_filename, "r", newline="", encoding="utf-8-sig") as src:
+                reader = csv.DictReader(src, strict=True)
+                if reader.fieldnames != fieldnames:
+                    raise ValueError("Existing CSV header does not match the current schema.")
+
+                writer = csv.DictWriter(dst, fieldnames=fieldnames)
+                writer.writeheader()
+                for record in reader:
+                    if None in record or any(v is None for v in record.values()):
+                        raise ValueError("Existing CSV contains an incomplete or malformed row.")
+                    filtered = filter_bls_specialties(record)
+                    if filtered is None:
+                        removed += 1
+                        continue
+                    if filtered["Специалност"] != record["Специалност"]:
+                        updated += 1
+                    writer.writerow(filtered)
+
+        if removed or updated:
+            backup_path = (
+                current_batch_filename
+                + "."
+                + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                + ".bak"
+            )
+            shutil.copy2(current_batch_filename, backup_path)
+            os.replace(temp_path, current_batch_filename)
+            print(f"[BLS FILTER] Existing CSV: removed {removed} rows, updated {updated} rows.")
+            print(f"[BLS FILTER] Original CSV backup: {backup_path}")
+        else:
+            print("[BLS FILTER] Existing CSV is already filtered.")
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+
+
+# Clean old rows before appending new ones. If the file cannot be safely
+# cleaned, stop before scraping so the output is not silently left unfiltered.
+try:
+    clean_existing_output()
+except Exception as e:
+    print(f"[ERROR] Failed to filter existing CSV: {e}")
+    sys.exit(1)
 
 if not os.path.exists(current_batch_filename):
     try:
@@ -113,7 +294,16 @@ def get_visible_element_text(by, value):
     return None
 
 def save_single_record(record):
-    if not record: return
+    if not record:
+        return False
+
+    original_specialty = record.get("Специалност", "-")
+    record = filter_bls_specialties(record)
+
+    if record is None:
+        print(f"  [FILTERED] Non-BLS/uncertain category: {original_specialty}")
+        return True  # Successfully processed; nothing to export.
+
     try:
         cleaned_record = {k: clean_excel_text(v) for k, v in record.items()}
         for col in fieldnames:
@@ -124,8 +314,10 @@ def save_single_record(record):
             writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction='ignore')
             writer.writerow(cleaned_record)
         print(f"  [SUCCESS] Saved: {cleaned_record.get('Име', 'Unknown')}")
+        return True
     except Exception as e:
         print(f"  [ERROR] Failed to append record to CSV: {e}")
+        return False
 
 # --- AUTO-RESPAWN WEBDRIVER INITIALIZATION ---
 def create_driver():
@@ -506,8 +698,7 @@ try:
                 time.sleep(random.uniform(1.5, 2.5)) 
                 
                 full_data = scrape_doctor_profile(u)
-                if full_data:
-                    save_single_record(full_data)
+                if full_data and save_single_record(full_data):
                     mark_as_parsed(u)
             
             page += 1
