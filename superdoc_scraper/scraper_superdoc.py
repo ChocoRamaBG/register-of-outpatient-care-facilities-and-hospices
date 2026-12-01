@@ -56,7 +56,7 @@ fieldnames = main_cols + hospital_cols + extra_cols
 
 # --- BLS OUTPUT FILTER (category-based; not a BLS registry lookup) ---
 # Only recognized medical profile categories are exported.
-# The scraped profile itself and pagination remain unchanged.
+# Applied only after the scraping loop exits. Scraping and CSV writes remain unfiltered.
 
 def normalize_specialty(value):
     return " ".join(str(value or "").split()).casefold()
@@ -147,6 +147,7 @@ DENTAL_SPECIALTIES = {
 _BLS_MEDICAL = {normalize_specialty(x): x for x in BLS_MEDICAL_SPECIALTIES}
 _BLS_CONDITIONAL = {normalize_specialty(x): x for x in BLS_CONDITIONAL_SPECIALTIES}
 _DENTAL = {normalize_specialty(x) for x in DENTAL_SPECIALTIES}
+_MAXILLOFACIAL = normalize_specialty("Лицево-челюстен хирург")
 _DOCTOR_TITLE = re.compile(r"(?<!\w)(?:д\s*[-–—]\s*р|доктор|dr\.?)(?!\w)", re.IGNORECASE)
 
 
@@ -157,13 +158,20 @@ def filter_bls_specialties(record):
         for x in re.split(r"[,;\n]+", str(record.get("Специалност") or ""))
         if x.strip()
     ]
-    has_medical = any(x in _BLS_MEDICAL for x in parts)
     has_dental = any(x in _DENTAL for x in parts)
+    # A dental profile with only maxillofacial surgery is not enough
+    # evidence of a physician qualification. Keep other medical profiles.
+    has_medical = any(
+        x in _BLS_MEDICAL and not (has_dental and x == _MAXILLOFACIAL)
+        for x in parts
+    )
     has_doctor_title = bool(_DOCTOR_TITLE.search(str(record.get("Име") or "")))
     allow_conditional = has_medical or (has_doctor_title and not has_dental)
 
     kept = []
     for part in parts:
+        if part == _MAXILLOFACIAL and has_dental and not has_medical:
+            continue
         label = _BLS_MEDICAL.get(part)
         if label is None and allow_conditional:
             label = _BLS_CONDITIONAL.get(part)
@@ -178,8 +186,8 @@ def filter_bls_specialties(record):
     return filtered
 
 
-def clean_existing_output():
-    """Filter the accumulated CSV on resume, without losing the original."""
+def filter_final_output():
+    """Filter the accumulated CSV only after scraping, keeping a backup."""
     if not os.path.exists(current_batch_filename):
         return
 
@@ -216,22 +224,14 @@ def clean_existing_output():
             )
             shutil.copy2(current_batch_filename, backup_path)
             os.replace(temp_path, current_batch_filename)
-            print(f"[BLS FILTER] Existing CSV: removed {removed} rows, updated {updated} rows.")
+            print(f"[BLS FILTER] Final CSV: removed {removed} rows, updated {updated} rows.")
             print(f"[BLS FILTER] Original CSV backup: {backup_path}")
         else:
-            print("[BLS FILTER] Existing CSV is already filtered.")
+            print("[BLS FILTER] Final CSV is already filtered.")
     finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)
 
-
-# Clean old rows before appending new ones. If the file cannot be safely
-# cleaned, stop before scraping so the output is not silently left unfiltered.
-try:
-    clean_existing_output()
-except Exception as e:
-    print(f"[ERROR] Failed to filter existing CSV: {e}")
-    sys.exit(1)
 
 if not os.path.exists(current_batch_filename):
     try:
@@ -243,7 +243,8 @@ if not os.path.exists(current_batch_filename):
 
 # --- STATE AND MEMORY MANAGEMENT ---
 state = {"page": 1}
-if os.path.exists(state_file):
+resume_requested = os.path.exists(CONTINUE_FLAG_FILE)
+if os.path.exists(state_file) and resume_requested:
     try:
         with open(state_file, "r") as f:
             state = json.load(f)
@@ -251,6 +252,8 @@ if os.path.exists(state_file):
     except Exception:
         print("[WARN] Corrupted state file detected. Initializing new state.")
         state = {"page": 1}
+elif os.path.exists(state_file):
+    print("[INFO] Starting a new scan from Page 1; processed URL cache is retained.")
 
 def save_state(page):
     with open(state_file, "w") as f:
@@ -294,16 +297,7 @@ def get_visible_element_text(by, value):
     return None
 
 def save_single_record(record):
-    if not record:
-        return False
-
-    original_specialty = record.get("Специалност", "-")
-    record = filter_bls_specialties(record)
-
-    if record is None:
-        print(f"  [FILTERED] Non-BLS/uncertain category: {original_specialty}")
-        return True  # Successfully processed; nothing to export.
-
+    if not record: return
     try:
         cleaned_record = {k: clean_excel_text(v) for k, v in record.items()}
         for col in fieldnames:
@@ -314,10 +308,8 @@ def save_single_record(record):
             writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction='ignore')
             writer.writerow(cleaned_record)
         print(f"  [SUCCESS] Saved: {cleaned_record.get('Име', 'Unknown')}")
-        return True
     except Exception as e:
         print(f"  [ERROR] Failed to append record to CSV: {e}")
-        return False
 
 # --- AUTO-RESPAWN WEBDRIVER INITIALIZATION ---
 def create_driver():
@@ -661,6 +653,7 @@ if os.path.exists(CONTINUE_FLAG_FILE):
     os.remove(CONTINUE_FLAG_FILE)
 
 page = state["page"]
+save_state(page)
 print(f"[INFO] Initializing sequence starting at page {page}.")
 timeout_reached = False
 
@@ -698,7 +691,8 @@ try:
                 time.sleep(random.uniform(1.5, 2.5)) 
                 
                 full_data = scrape_doctor_profile(u)
-                if full_data and save_single_record(full_data):
+                if full_data:
+                    save_single_record(full_data)
                     mark_as_parsed(u)
             
             page += 1
@@ -728,5 +722,15 @@ except Exception as e:
 finally:
     try: driver.quit()
     except: pass
+
+    # All discovered profiles have been processed by the original scraper.
+    # Apply the BLS filter once, to the accumulated CSV, including on a
+    # time-limit exit. Never change the URL cache based on filtering.
+    try:
+        filter_final_output()
+    except Exception as e:
+        print(f"[ERROR] Failed to filter final CSV: {e}")
+        sys.exit(1)
+
     print(f"\n[SUCCESS] Execution block concluded.")
     sys.exit(0)
