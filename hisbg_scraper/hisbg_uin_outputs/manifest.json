@@ -1,21 +1,21 @@
 {
   "schema": 1,
   "files": {
-    "address_specialities.csv": "2ac5ee7ad096be348deede5a2e6499e555142f903a14b0bd4e7ea22191cfb134",
-    "addresses.csv": "1d47460eefafb4ca95ef73777acba1f8d672876dced94d0324253414ff4a678d",
-    "facilities.csv": "1a05fed70358994e35879db9257ff1a93e3bf94060db9a52cbe39f658a1e1076",
-    "facilities_flat.csv": "58b9ceeaaec4be2161b8bf5c73033081de657edd05ef222d54c1946b335f5e54",
+    "address_specialities.csv": "0035b9f04ceb5c462dec074cd39daa20e5afb4669ea0e3d364324480d617cd9b",
+    "addresses.csv": "78f599c7f6a51111ac08212a16bc29a217da78559bbc2c2bf77ca3b5499770bd",
+    "facilities.csv": "d29b052252022425dcd769c876ae5215920db566bf579b45249a92b13cb61aa7",
+    "facilities_flat.csv": "aaf498d33b92a6114ed494417aedc2007480ee3328fef9fbf06df8d20e3e0aa5",
     "failed_codes.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "hisbg_uin_state.sqlite3.gz": "52239d36a09546a16832c2d7c7f25a8a38e8b547a01d50886cdac58abecf4db4",
-    "manual_review.csv": "2c520f3cc04760bb9b5330a57dc219a82a46fdfce035bda3214816ffedc86681",
-    "medical_staff.csv": "b21a672a58a45987a79b8d91372a748c49d37c5f061b62c7a34be78ba03bb01d",
-    "owners.csv": "f8148114b53001a820846713cd213dbee581a238c4984a5d2622dbcb256ae7db",
-    "processed_codes.txt": "9846315d810a2d0e6d4c30bf2805cf75ca33eec9e582a04de0f2190da79f6ced",
-    "search_status.csv": "990edf7210491da705e2081daa158db5be5f11c8cfc0a948a28d26910e859bf4",
-    "staff_specialities.csv": "09ecde8d1335587f543fc0bcd81d4c529f62c06dc89dd99d47893f9e85cf704c",
-    "status.json": "9a2a095ba93948ebe72cc09cbfd30082f0c468229cda2af64e45fe0407c1fd86",
-    "uin_facility_doctor_match.csv": "c8a30458961c8be737c868e0b1f279ea927c061f85d1da1be3db7704961117c9",
-    "uin_facility_doctor_match.xlsx": "acf3df669089e9c804f66112bbe0c073c0a5a5e37d91ee41f21eeb6bf9723be3",
-    "uin_facility_links.csv": "3aa3b7052d5fb7d7efb1539e0c49269c73ef94524447518946d0251a8dc3e909"
+    "hisbg_uin_state.sqlite3.gz": "0d0c6833c94ce804524ac353c049f9170ef57cef162237ca274dea7100348e44",
+    "manual_review.csv": "b681d1f65da5284947bb5c3d3487d86ef7572f2ed64f2a688f862d7ca30e2db6",
+    "medical_staff.csv": "13d75b5e79bf2ed66b2b4a5f5915dace873eb036263c6cdead27106eddfe5985",
+    "owners.csv": "33a317ec82bb8e39ec808b04f10e9cda09da8fb304529a22d55e0d3c2b943fb2",
+    "processed_codes.txt": "640495e7195f61894d92c72fdc79726589c92f57a7e368720178d28dfd5d868a",
+    "search_status.csv": "3262f768e286fb28e3345d3fc42e63f32218c059263928b8f44242566240ab84",
+    "staff_specialities.csv": "a70a8e1d4a55a2395cc43e036748d9b3174767f87001ad089bc9461699e974d9",
+    "status.json": "c7ed1ed589d78ea1a6db7cb72c1dc0e1768e1d007ce477328521edee196ec918",
+    "uin_facility_doctor_match.csv": "2e2182f701444b545c61f7d628391f1feb63ee4c25634d1c5b0e5e8d1237085a",
+    "uin_facility_doctor_match.xlsx": "49be8fee0fc07c25798ad19702da57d3cb8f87a88cb208801602904eebf56cd5",
+    "uin_facility_links.csv": "02db333581ed7175c87327efc1dd8cdc077ddd3dd8fbc6f516456372fc32929a"
   }
 }
